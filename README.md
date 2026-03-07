@@ -1,13 +1,26 @@
 # langchain-soul 🧠
 
-**Markdown-native memory for LangChain.**
+[![PyPI version](https://img.shields.io/pypi/v/langchain-soul.svg)](https://pypi.org/project/langchain-soul/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/langchain-soul.svg)](https://pypi.org/project/langchain-soul/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Amazon Book](https://img.shields.io/badge/📚_Book-Amazon-FF9900?logo=amazon&logoColor=white)](https://a.co/d/02T0WadG)
 
-Your conversation history shouldn't be a black box. `langchain-soul` stores everything in human-readable markdown files:
+**The soul ecosystem for LangChain.**
 
-- `SOUL.md` — Agent identity
-- `MEMORY.md` — Timestamped conversation log
+One package, full stack:
+- **Persistent Memory** — Markdown-native, git-versionable, human-readable
+- **Hybrid Retrieval** — RAG + RLM via [soul-agent](https://github.com/menonpg/soul.py)
+- **Database Intelligence** — Auto-generated semantic layers via [soul-schema](https://github.com/menonpg/soul-schema)
+- **Managed Cloud Option** — [SoulMate](https://menonpg.github.io/soulmate) handles memory infrastructure for you
 
-Human-readable. Git-versionable. Powered by [soul-agent](https://github.com/menonpg/soul.py).
+## Choose Your Setup
+
+| Setup | Best For | Storage |
+|-------|----------|---------|
+| **Local** (default) | Development, git-tracked projects | `SOUL.md` + `MEMORY.md` files |
+| **SoulMate** (managed) | Production, teams, zero-infra | Cloud API (we handle it) |
+
+Both use the same soul-agent RAG+RLM under the hood.
 
 ## Install
 
@@ -15,126 +28,129 @@ Human-readable. Git-versionable. Powered by [soul-agent](https://github.com/meno
 pip install langchain-soul
 ```
 
+This automatically installs:
+- `soul-agent` — Hybrid RAG+RLM memory
+- `soul-schema` — Database semantic layer generator
+
 ## Quick Start
+
+### Basic Memory
 
 ```python
 from langchain_soul import SoulMemory
 from langchain.chains import ConversationChain
 from langchain_openai import ChatOpenAI
 
-# Create markdown-based memory
+# Create markdown-based memory with full RAG+RLM
 memory = SoulMemory()
 
-# Use with LangChain
+# Use it with your chain
 chain = ConversationChain(llm=ChatOpenAI(), memory=memory)
-
-response = chain.predict(input="Hello! How are you?")
-print(response)
-
-response = chain.predict(input="What did I just say?")
-print(response)  # Remembers the conversation!
+response = chain.predict(input="Hello!")
 ```
 
-After running, check `MEMORY.md`:
+Your conversations are stored in `MEMORY.md` — human-readable, git-versionable, no database required.
 
-```markdown
-# Conversation History
+### With RunnableWithMessageHistory
 
-## 2026-03-06 19:20:15 UTC
-**Human:** Hello! How are you?
-**AI:** I'm doing well, thank you for asking! How can I help you today?
+```python
+from langchain_soul import SoulChatMessageHistory
+from langchain_core.runnables.history import RunnableWithMessageHistory
 
-## 2026-03-06 19:20:18 UTC
-**Human:** What did I just say?
-**AI:** You said "Hello! How are you?"
+chain_with_history = RunnableWithMessageHistory(
+    chain,
+    lambda session_id: SoulChatMessageHistory(
+        memory_path=f"memory/{session_id}.md"
+    ),
+)
 ```
-
-## Features
 
 ### Semantic Search
 
 ```python
-# Find relevant past conversations
+# Search past conversations
 results = memory.recall("What did we discuss about databases?")
-for r in results:
-    print(f"[{r['score']:.2f}] {r['content']}")
+for result in results:
+    print(f"[{result['score']:.2f}] {result['content']}")
 ```
 
-### Custom Paths
+### Database Schema Intelligence
+
+Give your agents understanding of database structure:
 
 ```python
-memory = SoulMemory(
-    soul_path="agents/assistant/SOUL.md",
-    memory_path="agents/assistant/MEMORY.md",
-)
+from langchain_soul import SchemaMemory
+
+# Connect to any SQLAlchemy-compatible database
+schema = SchemaMemory("postgresql://user:pass@host/db")
+
+# Auto-generate semantic descriptions using LLM
+schema.generate()
+
+# Get context for natural language queries
+context = schema.context_for("Show me revenue by region")
 ```
 
-### Message Format
+### SoulMate: Managed Memory (Recommended for Production)
+
+Don't want to manage files? **SoulMate** is the managed version — same RAG+RLM, zero infrastructure:
 
 ```python
-# Return as LangChain message objects (for chat models)
-memory = SoulMemory(return_messages=True)
+from langchain_soul import SoulMateMemory
+from langchain.chains import ConversationChain
+from langchain_openai import ChatOpenAI
+
+# Connect to SoulMate cloud
+memory = SoulMateMemory(api_key="your-key")
+chain = ConversationChain(llm=ChatOpenAI(), memory=memory)
+
+# Same interface, managed infrastructure
+response = chain.predict(input="Hello!")
 ```
 
-### Conversation Window
+### Factory Function
 
 ```python
-# Only include last 5 exchanges in context
-memory = SoulMemory(k=5)
+from langchain_soul import create_memory
+
+# Local file-based (default)
+memory = create_memory()
+
+# SoulMate managed
+memory = create_memory("soulmate", api_key="...")
 ```
 
-### Custom Prefixes
+## Architecture
 
-```python
-memory = SoulMemory(
-    human_prefix="User",
-    ai_prefix="Assistant",
-)
+```
+┌──────────────────────────────────────────────────────────┐
+│                     langchain-soul                        │
+│                                                          │
+│   ┌─────────────┐     ┌───────────────┐                 │
+│   │ SoulMemory  │     │SoulMateMemory │                 │
+│   │  (local)    │     │  (managed)    │                 │
+│   └──────┬──────┘     └───────┬───────┘                 │
+│          │                    │                          │
+│          ▼                    ▼                          │
+│   ┌─────────────────────────────────────────────────┐   │
+│   │              soul-agent (RAG + RLM)             │   │
+│   └─────────────────────────────────────────────────┘   │
+│                                                          │
+│   ┌──────────────────┐    ┌─────────────────────────┐   │
+│   │   soul-schema    │    │    SoulMate API         │   │
+│   │ (db intelligence)│    │  (managed memory)       │   │
+│   └──────────────────┘    └─────────────────────────┘   │
+└──────────────────────────────────────────────────────────┘
 ```
 
-## API Reference
+## Part of the Soul Ecosystem
 
-### SoulMemory
-
-```python
-SoulMemory(
-    soul_path="SOUL.md",        # Path to agent identity file
-    memory_path="MEMORY.md",    # Path to conversation log
-    human_prefix="Human",       # Prefix for human messages
-    ai_prefix="AI",             # Prefix for AI messages
-    memory_key="history",       # Key for memory in chain
-    input_key="input",          # Key for human input
-    output_key="output",        # Key for AI output
-    return_messages=False,      # Return as Message objects
-    k=10,                       # Number of recent exchanges to include
-    use_hybrid=True,            # Use soul-agent RAG+RLM
-    provider="anthropic",       # LLM provider for hybrid retrieval
-)
-```
-
-### Methods
-
-| Method | Description |
-|--------|-------------|
-| `save_context(inputs, outputs)` | Save a conversation exchange |
-| `load_memory_variables(inputs)` | Load memory for chain |
-| `clear()` | Clear all conversation history |
-| `recall(query, limit=5)` | Semantic search over history |
-| `get_buffer_string()` | Get full history as string |
-
-## The Soul Ecosystem
-
-| Package | Framework | PyPI |
-|---------|-----------|------|
-| [soul-agent](https://github.com/menonpg/soul.py) | Core library | `pip install soul-agent` |
-| [crewai-soul](https://github.com/menonpg/crewai-soul) | CrewAI | `pip install crewai-soul` |
-| **langchain-soul** | LangChain | `pip install langchain-soul` |
-
-## Links
-
-- [soul.py](https://github.com/menonpg/soul.py) — Core memory library
+- [soul-agent](https://github.com/menonpg/soul.py) — Core RAG + RLM library
+- [soul-schema](https://github.com/menonpg/soul-schema) — Database semantic layer generator
 - [crewai-soul](https://github.com/menonpg/crewai-soul) — CrewAI integration
-- [The Menon Lab](https://themenonlab.com) — Research & tools
+- **langchain-soul** — LangChain integration (this package)
+- [llamaindex-soul](https://github.com/menonpg/llamaindex-soul) — LlamaIndex integration
+- [SoulMate](https://menonpg.github.io/soulmate) — Managed cloud service
 
 ## License
 
