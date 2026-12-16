@@ -58,6 +58,7 @@ class SoulChatMessageHistory(BaseChatMessageHistory):
     memory_path: str = Field(default="MEMORY.md")
     use_hybrid: bool = Field(default=True)
     provider: str = Field(default="anthropic")
+    mode: str = Field(default="auto")
     
     _messages: List[BaseMessage] = []
     _hybrid_agent: Any = None
@@ -75,6 +76,7 @@ Be concise, accurate, and helpful.
         memory_path: str = "MEMORY.md",
         use_hybrid: bool = True,
         provider: str = "anthropic",
+        mode: str = "auto",
         **kwargs
     ):
         super().__init__(**kwargs)
@@ -82,6 +84,7 @@ Be concise, accurate, and helpful.
         self.memory_path = memory_path
         self.use_hybrid = use_hybrid
         self.provider = provider
+        self.mode = mode
         self._messages = []
         self._hybrid_agent = None
         
@@ -110,6 +113,14 @@ Be concise, accurate, and helpful.
             return
         
         try:
+            self._hybrid_agent = _HybridAgent(
+                soul_path=self.soul_path,
+                memory_path=self.memory_path,
+                provider=self.provider,
+                mode=self.mode,
+            )
+        except TypeError:
+            # Older soul-agent without mode= kwarg support
             self._hybrid_agent = _HybridAgent(
                 soul_path=self.soul_path,
                 memory_path=self.memory_path,
